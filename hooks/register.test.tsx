@@ -8,6 +8,7 @@ import { ADD_TOOL, LIST_TOOL, UPDATE_TOOL } from './tool'
 import { GET_TOOL, RELATED_TOOL, SEARCH_TOOL } from './search'
 import { focusKeyName } from './focus-key'
 import { REFRESH_PROMPT } from './pane/session-tab'
+import { setStoodDown } from './standdown'
 
 type On = (event: string, hook: (...args: any[]) => any) => unknown
 
@@ -1283,24 +1284,47 @@ test('the search tools answer through the engine, a subagent\'s call too', async
 })
 
 test('in an InOut tab with InOut\'s decisions plugin it stands down', async ($, on) => {
-  const seen = engine(on, { tab: '3', plugin: true })
+  // The folder is there only from the second start, so the same store is seen running and then standing down.
+  const options = { tab: '3', plugin: false }
+  const seen = engine(on, options)
   on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'x', scope: 'shared' }] }))
   on('prompt.context', () => ({ blocks: [] }))
   ;(on as any)('ui.panes', () => ({ value: [{ id: PANE_ID, isPlaced: true, isShown: true, isFocused: false }] }))
-  await start($)
-  expect(seen.tools).toEqual([])
-  expect(seen.commands).toEqual([])
-  const input = { model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] }
-  expect((await $.prompt.compose(input)).sections.map((s: any) => s.id)).toEqual(['intro'])
-  expect((await $.prompt.context({ blocks: [] } as any)).blocks).toEqual([])
-  const asked = { tool: 'AskUserQuestion', questions: [{ question: 'Where should the Pantry config live?', header: 'Config', options: [{ label: 'Root', description: 'one file' }, { label: 'Per package', description: 'a file each' }], multiSelect: false }] }
-  await $.tool.call(asked as any)
-  expect(seen.opened).toEqual([])
-  expect(seen.statuses).toEqual([])
-  expect([...seen.files.keys()].filter(p => p.includes('/.claude/decisions/'))).toEqual([])
-  const band = await $.ui.mount({ plugin: 'decisions', component: 'AbovePrompt', requestId: 'above-prompt', surface: 'terminal', props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 80, scroll: { offset: 0, bodyRows: 9 }, view: {} } } as any)
-  expect(await band.find({ type: 'Text', text: /decision/ })).toBeUndefined()
-  await band.unmount()
+  const band = async () => {
+    const ui = await $.ui.mount({ plugin: 'decisions', component: 'AbovePrompt', requestId: 'above-prompt', surface: 'terminal', props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 80, scroll: { offset: 0, bodyRows: 9 }, view: {} } } as any)
+    const found = await ui.find({ type: 'Text', text: /decision/ })
+    await ui.unmount()
+    return found
+  }
+  try {
+    await start($)
+    await $.tool.call({ tool: ADD_TOOL, ...GOOD })
+    await $.tool.call({ tool: ADD_TOOL, ...GOOD, title: 'Where the shopping list lives' })
+    const pane = await mountHolding($, { ...PANE, surface: 'terminal' })
+    await pane.press({ key: 'row:d1' })
+    await answer($, pane, 1)
+    await pane.unmount()
+    // Running: one open and one answered but not sent, so the band and the context have something to say.
+    expect(await band()).toBeDefined()
+    expect(((await $.prompt.context({ blocks: [] } as any)).blocks).length).toBeGreaterThan(0)
+
+    options.plugin = true
+    const opened = seen.opened.length
+    const tools = seen.tools.length
+    await start($)
+    expect(seen.tools).toHaveLength(tools)
+    const input = { model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] }
+    expect((await $.prompt.compose(input)).sections.map((s: any) => s.id)).toEqual(['intro'])
+    expect((await $.prompt.context({ blocks: [] } as any)).blocks).toEqual([])
+    expect(await band()).toBeUndefined()
+    const asked = { tool: 'AskUserQuestion', questions: [{ question: 'Where should the Pantry config live?', header: 'Config', options: [{ label: 'Root', description: 'one file' }, { label: 'Per package', description: 'a file each' }], multiSelect: false }] }
+    const files = seen.files.size
+    await $.tool.call(asked as any)
+    expect(seen.opened).toHaveLength(opened)
+    expect(seen.files.size).toBe(files)
+  } finally {
+    setStoodDown(false)
+  }
 })
 
 test('in an InOut tab without the plugin it runs', async ($, on) => {

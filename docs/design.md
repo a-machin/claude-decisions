@@ -190,6 +190,10 @@ Who replies is the `Discussion replies` setting: auto, main session, fork or qui
 - **fork**: one call (`$.model.fork`) with the whole conversation so far, served from the prompt cache. Replied in 3.5 seconds in the spike without touching the main conversation, and knew the conversation. The reply arrives whole rather than streaming. Whether it can read files is untested; if it can't, the side agent comes back up.
 - **quick model**: a single model call that only sees the decision. Fastest, but no conversation and no files.
 
+### Inside InOut
+
+In an InOut tab that has InOut's own decisions plugin (`INOUT_TAB_ID` is set and `.local/share/inout/plugins/decisions` exists under the home folder) the mod does nothing: no band, pane, command, tools or hooks, so there is one pane and one sender (314). Anywhere else it works as described here.
+
 ### Settings (`/config`)
 
 | Setting | Values | Default |

@@ -530,7 +530,7 @@ type Engine = { files: Map<string, string>; submitted: string[]; statuses: (stri
 /** Answers everything the mod asks of the engine, from memory. */
 function engine(on: On): Engine {
   const seen: Engine = { files: new Map(), submitted: [], statuses: [], written: new Map() }
-  on('env.get', () => ({ value: '/home/test' }))
+  on('env.get', (_: any, e: any) => ({ value: e.name === 'HOME' ? '/home/test' : undefined }))
   on('session.cwd', () => ({ value: '/work/pantry' }))
   on('session.id', () => ({ value: 'session-1' }))
   on('process.run', () => ({ value: { exitCode: 0, stdout: '/work/pantry/.git\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))

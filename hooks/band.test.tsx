@@ -13,7 +13,7 @@ type Pane = { id: string; isPlaced: boolean; isShown: boolean; isFocused: boolea
 function engine(on: On, panes: { list: Pane[] }, options: { unreadable?: boolean } = {}): { opened: any[] } {
   const files = new Map<string, string>()
   const opened: any[] = []
-  on('env.get', () => ({ value: '/home/test' }))
+  on('env.get', (_: any, e: any) => ({ value: e.name === 'HOME' ? '/home/test' : undefined }))
   on('session.cwd', () => ({ value: '/work/pantry' }))
   on('session.id', () => ({ value: 'session-1' }))
   on('process.run', () => ({

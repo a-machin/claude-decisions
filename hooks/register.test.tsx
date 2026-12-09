@@ -25,9 +25,9 @@ type Seen = {
 }
 
 /** Answers everything the plugin asks of the engine, from memory. */
-function engine(on: On, options: { failSubmit?: boolean } = {}): Seen {
+function engine(on: On, options: { failSubmit?: boolean; tab?: string; plugin?: boolean } = {}): Seen {
   const seen: Seen = { files: new Map(), statuses: [], opened: [], closed: [], submitted: [], tools: [], commands: [], focused: [], session: 'session-1' }
-  on('env.get', () => ({ value: '/home/test' }))
+  on('env.get', (_: any, e: any) => ({ value: e.name === 'HOME' ? '/home/test' : e.name === 'INOUT_TAB_ID' ? options.tab : undefined }))
   on('session.cwd', () => ({ value: '/work/pantry' }))
   on('session.id', () => ({ value: seen.session }))
   on('process.run', () => ({
@@ -38,7 +38,7 @@ function engine(on: On, options: { failSubmit?: boolean } = {}): Seen {
     seen.files.set(e.path, e.text)
     return { value: undefined }
   })
-  on('fs.exists', (_: any, e: any) => ({ value: seen.files.has(e.path) }))
+  on('fs.exists', (_: any, e: any) => ({ value: seen.files.has(e.path) || (options.plugin === true && e.path === '/home/test/.local/share/inout/plugins/decisions') }))
   on('fs.list', (_: any, e: any) => ({
     value: [...seen.files.keys()]
       .filter(p => p.startsWith(e.path + '/'))
@@ -1280,4 +1280,32 @@ test('the search tools answer through the engine, a subagent\'s call too', async
   expect(JSON.stringify(found)).toMatch(/d1 open/)
   expect(JSON.stringify(await $.tool.call({ tool: GET_TOOL, id: 'd1' } as any))).toMatch(/d1, this session/)
   expect(JSON.stringify(await $.tool.call({ tool: RELATED_TOOL, id: 'd1' } as any))).toMatch(/Nothing is linked to d1/)
+})
+
+test('in an InOut tab with InOut\'s decisions plugin it stands down', async ($, on) => {
+  const seen = engine(on, { tab: '3', plugin: true })
+  on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'x', scope: 'shared' }] }))
+  on('prompt.context', () => ({ blocks: [] }))
+  ;(on as any)('ui.panes', () => ({ value: [{ id: PANE_ID, isPlaced: true, isShown: true, isFocused: false }] }))
+  await start($)
+  expect(seen.tools).toEqual([])
+  expect(seen.commands).toEqual([])
+  const input = { model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] }
+  expect((await $.prompt.compose(input)).sections.map((s: any) => s.id)).toEqual(['intro'])
+  expect((await $.prompt.context({ blocks: [] } as any)).blocks).toEqual([])
+  const asked = { tool: 'AskUserQuestion', questions: [{ question: 'Where should the Pantry config live?', header: 'Config', options: [{ label: 'Root', description: 'one file' }, { label: 'Per package', description: 'a file each' }], multiSelect: false }] }
+  await $.tool.call(asked as any)
+  expect(seen.opened).toEqual([])
+  expect(seen.statuses).toEqual([])
+  expect([...seen.files.keys()].filter(p => p.includes('/.claude/decisions/'))).toEqual([])
+  const band = await $.ui.mount({ plugin: 'decisions', component: 'AbovePrompt', requestId: 'above-prompt', surface: 'terminal', props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 80, scroll: { offset: 0, bodyRows: 9 }, view: {} } } as any)
+  expect(await band.find({ type: 'Text', text: /decision/ })).toBeUndefined()
+  await band.unmount()
+})
+
+test('in an InOut tab without the plugin it runs', async ($, on) => {
+  const seen = engine(on, { tab: '3', plugin: false })
+  await start($)
+  expect(seen.commands).toContain('decisions')
+  expect(seen.tools).toEqual(['decisions_add', 'decisions_list', 'decisions_update', 'decisions_answer', 'decisions_session', 'decisions_search', 'decisions_get', 'decisions_related'])
 })

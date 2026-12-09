@@ -167,7 +167,7 @@ type On = (event: string, hook: (...args: any[]) => any) => unknown
 function engine(on: On, model: (e: any) => any) {
   const files = new Map<string, string>()
   const asked: any[] = []
-  on('env.get', () => ({ value: '/home/test' }))
+  on('env.get', (_: any, e: any) => ({ value: e.name === 'HOME' ? '/home/test' : undefined }))
   on('session.cwd', () => ({ value: '/work/pantry' }))
   on('session.id', () => ({ value: 'session-1' }))
   on('process.run', () => ({ value: { exitCode: 0, stdout: '/work/pantry/.git\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))

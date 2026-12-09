@@ -23,7 +23,7 @@ type Seen = {
 /** Answers everything the plugin asks of the engine, from memory. */
 function engine(on: On, options: { failSubmit?: boolean } = {}): Seen {
   const seen: Seen = { files: new Map(), statuses: [], opened: [], closed: [], submitted: [], tools: [], commands: [], focused: [] }
-  on('env.get', () => ({ value: '/home/test' }))
+  on('env.get', (_: any, e: any) => ({ value: e.name === 'HOME' ? '/home/test' : undefined }))
   on('session.cwd', () => ({ value: '/work/pantry' }))
   on('session.id', () => ({ value: 'session-1' }))
   on('process.run', () => ({

@@ -34,7 +34,7 @@ type On = (event: string, ...rest: any[]) => unknown
 /** Answers everything the mod asks of the engine from memory, and a store over the same files for seeding. */
 function engine(on: On, session = 'session-1'): { files: Files; store: StoreCtx } {
   const files: Files = new Map()
-  on('env.get', () => ({ value: '/home/test' }))
+  on('env.get', (_: any, e: any) => ({ value: e.name === 'HOME' ? '/home/test' : undefined }))
   on('session.cwd', () => ({ value: '/work/pantry' }))
   on('session.id', () => ({ value: session }))
   on('process.run', () => ({ value: { exitCode: 0, stdout: '/work/pantry/.git\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))

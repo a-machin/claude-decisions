@@ -10,7 +10,7 @@ import { configure, onTurnComplete, onTurnStart } from './discuss'
 import { addContextBlock, addRulesSection, answerAskUserQuestion, noteAtSessionStart, noteOnSubmit, nudgeAfterTurn, onCompact, refuseSubagent } from './integrate'
 import { PANE_ID, dropWanted, isLanding, readView } from './pane/decision'
 import { startProblem } from './problem'
-import { isStoodDown, setStoodDown, standDown } from './standdown'
+import { hideOwnTools, isStoodDown, redirect, setStoodDown, standDown } from './standdown'
 import { dropRefresh } from './pane/session-tab'
 import { SESSION_TOOL, addCapturedLinks, captureLinks, carryOver, sessionTool } from './session'
 import { READ_TOOLS, readTool } from './search'
@@ -49,10 +49,12 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     // Inside an InOut tab with InOut's own decisions plugin this mod does nothing (decision 314):
-    // every other hook checks the flag and hands straight on.
+    // every other hook checks the flag and hands straight on, but for the mod's own tools, which answer with InOut's (decision 315).
     const down = await standDown($)
     setStoodDown(down)
     if (down) {
+      // Raise the tool list again so the hook below hides the tools a version before the reload registered.
+      $.ui.invalidate('tool.list')
       return next(e)
     }
     await $.command.register({ name: 'decisions', description: 'Open the decisions pane' })
@@ -69,9 +71,9 @@ export const register: Register = (on, options) => {
 
   on('command.run', { command: 'decisions' }, ($, e, next) => (isStoodDown() ? next(e) : openFocused($)))
 
-  on('tool.call', { tool: ADD_TOOL }, async ($, e, next) => {
+  on('tool.call', { tool: ADD_TOOL }, async ($, e) => {
     if (isStoodDown()) {
-      return next(e)
+      return redirect(ADD_TOOL)
     }
     const refused = refuseSubagent(e)
     if (refused) {
@@ -85,15 +87,15 @@ export const register: Register = (on, options) => {
     return answer
   }).catch(() => ({ deny: 'decisions_add failed: the decisions could not be read or written. Say so in chat instead of retrying.' }))
 
-  on('tool.call', { tool: LIST_TOOL }, ($, e, next) => (isStoodDown() ? next(e) : listDecisions($))).catch(() => ({ deny: 'decisions_list failed: the decisions could not be read.' }))
+  on('tool.call', { tool: LIST_TOOL }, $ => (isStoodDown() ? redirect(LIST_TOOL) : listDecisions($))).catch(() => ({ deny: 'decisions_list failed: the decisions could not be read.' }))
 
   // Read-only, so a subagent may search too (spec 11). One matcher for the three: the API's own list of tool names
   // is written when the mod loads, so it can lag behind tools the mod has just added.
-  on('tool.call', { tool: READ_TOOLS }, ($, e, next) => (isStoodDown() ? next(e) : readTool($, e as any))).catch(() => ({ deny: 'The decisions could not be read.' }))
+  on('tool.call', { tool: READ_TOOLS }, ($, e) => (isStoodDown() ? redirect(e.tool) : readTool($, e as any))).catch(() => ({ deny: 'The decisions could not be read.' }))
 
-  on('tool.call', { tool: UPDATE_TOOL }, async ($, e, next) => {
+  on('tool.call', { tool: UPDATE_TOOL }, async ($, e) => {
     if (isStoodDown()) {
-      return next(e)
+      return redirect(UPDATE_TOOL)
     }
     const refused = refuseSubagent(e)
     if (refused) {
@@ -107,9 +109,9 @@ export const register: Register = (on, options) => {
     return answer
   }).catch(() => ({ deny: 'decisions_update failed: the decision could not be read or written. Say so in chat instead of retrying.' }))
 
-  on('tool.call', { tool: ANSWER_TOOL }, async ($, e, next) => {
+  on('tool.call', { tool: ANSWER_TOOL }, async ($, e) => {
     if (isStoodDown()) {
-      return next(e)
+      return redirect(ANSWER_TOOL)
     }
     const refused = refuseSubagent(e)
     if (refused) {
@@ -124,9 +126,9 @@ export const register: Register = (on, options) => {
   }).catch(() => ({ deny: 'decisions_answer failed: the decision could not be read or written. Say so in chat instead of retrying.' }))
 
   // A decisions_session call redraws the pane but never opens it (my call): writing a summary is no reason to push it open.
-  on('tool.call', { tool: SESSION_TOOL }, async ($, e, next) => {
+  on('tool.call', { tool: SESSION_TOOL }, async ($, e) => {
     if (isStoodDown()) {
-      return next(e)
+      return redirect(SESSION_TOOL)
     }
     const refused = refuseSubagent(e)
     if (refused) {
@@ -139,6 +141,13 @@ export const register: Register = (on, options) => {
 
     return answer
   }).catch(() => ({ deny: 'decisions_session failed: the session record could not be written. Carry on without it.' }))
+
+  // Stood down in an InOut tab, the mod's own tools leave the pool when InOut's are there to use instead.
+  on('tool.list', async ($, e, next) => {
+    const listed = await next(e)
+
+    return !isStoodDown() || listed.value === undefined ? listed : { value: hideOwnTools(listed.value) }
+  })
 
   // Links the session made (row 253): a published artifact, a pull request from gh pr create. Subagents' calls count too.
   on('tool.call', { tool: 'Artifact' }, async ($, e, next) => {

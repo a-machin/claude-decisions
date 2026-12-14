@@ -4,7 +4,8 @@ import { PANE_ID, INITIAL_VIEW } from './pane/decision'
 import { tabsFor } from './pane/list'
 import { ringTarget } from './pane/render'
 import { NUDGE } from './integrate'
-import { ADD_TOOL, LIST_TOOL, UPDATE_TOOL } from './tool'
+import { ADD_TOOL, ANSWER_TOOL, LIST_TOOL, UPDATE_TOOL } from './tool'
+import { SESSION_TOOL } from './session'
 import { GET_TOOL, RELATED_TOOL, SEARCH_TOOL } from './search'
 import { focusKeyName } from './focus-key'
 import { REFRESH_PROMPT } from './pane/session-tab'
@@ -21,13 +22,15 @@ type Seen = {
   tools: string[]
   commands: string[]
   focused: string[]
+  /** The events `$.ui.invalidate` was asked to raise again. */
+  invalidated: string[]
   /** The id `$.session.id()` answers; a test changes it to be another session. */
   session: string
 }
 
 /** Answers everything the plugin asks of the engine, from memory. */
 function engine(on: On, options: { failSubmit?: boolean; tab?: string; plugin?: boolean } = {}): Seen {
-  const seen: Seen = { files: new Map(), statuses: [], opened: [], closed: [], submitted: [], tools: [], commands: [], focused: [], session: 'session-1' }
+  const seen: Seen = { files: new Map(), statuses: [], opened: [], closed: [], submitted: [], tools: [], commands: [], focused: [], invalidated: [], session: 'session-1' }
   on('env.get', (_: any, e: any) => ({ value: e.name === 'HOME' ? '/home/test' : e.name === 'INOUT_TAB_ID' ? options.tab : undefined }))
   on('session.cwd', () => ({ value: '/work/pantry' }))
   on('session.id', () => ({ value: seen.session }))
@@ -57,7 +60,10 @@ function engine(on: On, options: { failSubmit?: boolean; tab?: string; plugin?: 
     seen.closed.push(e)
     return { value: undefined }
   })
-  on('ui.invalidate', () => ({ value: undefined }))
+  on('ui.invalidate', (_: any, e: any) => {
+    seen.invalidated.push(e.event)
+    return { value: undefined }
+  })
   ;(on as any)('ui.focus', { plugin: '*' }, (_: any, e: any) => {
     seen.focused.push(String(e.key ?? e.element))
     return { value: {} }
@@ -1332,4 +1338,74 @@ test('in an InOut tab without the plugin it runs', async ($, on) => {
   await start($)
   expect(seen.commands).toContain('decisions')
   expect(seen.tools).toEqual(['decisions_add', 'decisions_list', 'decisions_update', 'decisions_answer', 'decisions_session', 'decisions_search', 'decisions_get', 'decisions_related'])
+})
+
+/** Each of the mod's tools called with input it would take, so a running mod would answer it. */
+const CALLS = [
+  { tool: ADD_TOOL, ...GOOD },
+  { tool: LIST_TOOL },
+  { tool: UPDATE_TOOL, id: 'd1', recommendation: { option: 2, reason: 'x' }, summary: 'x' },
+  { tool: ANSWER_TOOL, id: 'd1', option: 1, quote: 'yes' },
+  { tool: SESSION_TOOL, title: 'Config work' },
+  { tool: SEARCH_TOOL, text: 'config' },
+  { tool: GET_TOOL, id: 'd1' },
+  { tool: RELATED_TOOL, id: 'd1' },
+]
+
+/** What a stood-down call must say: InOut's tool to use instead, and what to do when Claude does not have it. */
+function expectRedirect(answer: any, tool: string): void {
+  expect(answer.deny).toBeDefined()
+  expect(String(answer.deny)).toContain('mcp__inout__decisions_')
+  expect(String(answer.deny)).toMatch(/restart/)
+  if ([ADD_TOOL, LIST_TOOL, UPDATE_TOOL, ANSWER_TOOL, GET_TOOL].includes(tool)) {
+    expect(String(answer.deny)).toContain(tool.replace('mcp__decisions__', 'mcp__inout__'))
+  }
+}
+
+test('stood down after its tools were registered, a call to any of them is answered with the InOut tool to use', async ($, on) => {
+  // The hot reload: the session started on a version that registered the tools, then the mod stood down.
+  const options = { tab: '3', plugin: false }
+  const seen = engine(on, options)
+  try {
+    await start($)
+    expect(seen.tools).toHaveLength(8)
+    options.plugin = true
+    await start($)
+    const files = seen.files.size
+    for (const call of CALLS) {
+      expectRedirect(await $.tool.call(call as any), call.tool)
+    }
+    expect(seen.files.size).toBe(files)
+  } finally {
+    setStoodDown(false)
+  }
+})
+
+test('stood down from the start, a call to one of its tools is still answered, though it never registered them', async ($, on) => {
+  const seen = engine(on, { tab: '3', plugin: true })
+  try {
+    await start($)
+    expect(seen.tools).toEqual([])
+    for (const call of CALLS) {
+      expectRedirect(await $.tool.call(call as any), call.tool)
+    }
+  } finally {
+    setStoodDown(false)
+  }
+})
+
+test('stood down, session.start asks for the tool list again, so the hook that hides its tools is heard', async ($, on) => {
+  const seen = engine(on, { tab: '3', plugin: true })
+  try {
+    await start($)
+    expect(seen.invalidated).toContain('tool.list')
+  } finally {
+    setStoodDown(false)
+  }
+})
+
+test('running, session.start does not ask for the tool list again', async ($, on) => {
+  const seen = engine(on, { tab: '3', plugin: false })
+  await start($)
+  expect(seen.invalidated).not.toContain('tool.list')
 })

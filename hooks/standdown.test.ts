@@ -44,11 +44,20 @@ test('a call is pointed at the InOut tool of the same name, and told to restart 
   const said = redirect(ADD_TOOL).deny
   expect(said).toContain('mcp__inout__decisions_add instead')
   expect(said).toMatch(/restart/)
-  expect(said).not.toMatch(/\u2014/)
+})
+
+test('decisions_session is pointed at InOut\'s own decisions_session', () => {
+  expect(redirect(SESSION_TOOL).deny).toContain('mcp__inout__decisions_session instead')
+})
+
+test('no redirect message has an em dash', () => {
+  for (const tool of OWN_TOOLS) {
+    expect(redirect(tool).deny).not.toMatch(/\u2014/)
+  }
 })
 
 test('a tool InOut has no match for points at the ones it has, not at a name that does not exist', () => {
-  for (const tool of [SESSION_TOOL, SEARCH_TOOL, RELATED_TOOL]) {
+  for (const tool of [SEARCH_TOOL, RELATED_TOOL]) {
     const said = redirect(tool).deny
     expect(said).not.toContain(tool.replace('mcp__decisions__', 'mcp__inout__'))
     expect(said).toContain('mcp__inout__decisions_')

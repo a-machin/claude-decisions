@@ -32,8 +32,8 @@ const INOUT = 'mcp__inout__decisions_'
 /** The tools this mod registers. Written out here so this file needs nothing from the rest of the mod. */
 export const OWN_TOOLS: readonly string[] = ['add', 'list', 'update', 'answer', 'session', 'search', 'get', 'related'].map(name => OWN + name)
 
-/** InOut's decisions tools with the same name as one of this mod's; InOut has no session, search or related. */
-const MATCHED = new Set(['add', 'list', 'update', 'answer', 'get'])
+/** InOut's decisions tools with the same name as one of this mod's; InOut has no search or related. */
+const MATCHED = new Set(['add', 'list', 'update', 'answer', 'session', 'get'])
 
 /**
  * The tool list with this mod's tools taken out, when InOut's decisions tools are there to use instead.

@@ -1357,7 +1357,7 @@ function expectRedirect(answer: any, tool: string): void {
   expect(answer.deny).toBeDefined()
   expect(String(answer.deny)).toContain('mcp__inout__decisions_')
   expect(String(answer.deny)).toMatch(/restart/)
-  if ([ADD_TOOL, LIST_TOOL, UPDATE_TOOL, ANSWER_TOOL, GET_TOOL].includes(tool)) {
+  if ([ADD_TOOL, LIST_TOOL, UPDATE_TOOL, ANSWER_TOOL, SESSION_TOOL, GET_TOOL].includes(tool)) {
     expect(String(answer.deny)).toContain(tool.replace('mcp__decisions__', 'mcp__inout__'))
   }
 }
